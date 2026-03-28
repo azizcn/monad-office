@@ -1,0 +1,21 @@
+# Python
+backend/__pycache__/
+backend/venv/
+backend/*.db
+backend/.env
+
+# Node
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# GLB files (large)
+*.glb
+
+# Misc
+*.log
+*.tmp
