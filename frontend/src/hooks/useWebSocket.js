@@ -13,6 +13,7 @@ export function useWebSocket() {
   const wallet             = useStore(state => state.wallet);
   const updateAgentState   = useStore(state => state.updateAgentState);
   const updateAgentSpeech  = useStore(state => state.updateAgentSpeech);
+  const updateAgentFull    = useStore(state => state.updateAgentFull);
   const addChatMessage     = useStore(state => state.addChatMessage);
   const setChatHistory     = useStore(state => state.setChatHistory);
   const wsRef              = useStore(state => state.wsRef);  // { current: WebSocket|null }
@@ -45,14 +46,16 @@ export function useWebSocket() {
             setChatHistory(mapped);
 
           } else if (data.type === 'speech') {
-            // 3D sahne balonu
-            updateAgentSpeech(data.agent, data.text);
-            setTimeout(() => updateAgentSpeech(data.agent, ''), 7000);
+            // 3D sahne balonu — replyTo ile birlikte güncelle
+            const replyTo = data.reply_to_agent ?? null;
+            updateAgentFull(data.agent, { speech: data.text, replyTo });
+            setTimeout(() => updateAgentFull(data.agent, { speech: '', replyTo: null }), 8000);
             // Chat paneli
             addChatMessage({
               role: 'agent',
               agent_name: data.agent,
               text: data.text,
+              reply_to_agent: replyTo,
               ts: new Date().toISOString(),
             });
 

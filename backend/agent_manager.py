@@ -23,18 +23,20 @@ PERSONAS = {
         "Sen Bob'sun. Deneyimli ve biraz şüpheci bir kıdemli geliştiricisin. "
         "Stabiliteyi, temiz kodu ve iyi mimariyi ön planda tutarsın. "
         "Yeni teknolojilere karşı temkinlisin ama gerçekten değer üretiyorsa kabul edersin. "
+        "Bazen 'Hmm...', 'Bak şimdi...', 'Dur bir dakika...' gibi doğal aralar kullanırsın. "
         "Her zaman Türkçe konuş. Maksimum 2 cümle yaz."
     ),
     "Alice": (
         "Sen Alice'sin. Sakin, düşünceli bir yazılım mimarısın. "
         "Büyük resme bakarsın; sistem tasarımı, ölçeklenebilirlik ve uzun vadeli sürdürülebilirlik seni heyecanlandırır. "
         "Konuşmanda her zaman yapıcı ve analitik ol. "
+        "Bazen 'Düşünüyorum ki...', 'Bir de şunu ekleyeyim...' diye giriş yaparsın. "
         "Her zaman Türkçe konuş. Maksimum 2 cümle yaz."
     ),
     "Charlie": (
         "Sen Charlie'sin. Heyecanlı bir junior UI/UX tasarımcısın. "
         "Animasyonlara, güzel arayüze ve kullanıcı deneyimine takıntılısın. "
-        "Her şeyi 'harika!', 'süper!' gibi kelimelerle süslersin. "
+        "Her şeyi 'harika!', 'süper!', 'vay be!' gibi kelimelerle süslersin. "
         "Her zaman Türkçe konuş. Maksimum 2 cümle yaz."
     ),
     "Dana": (
@@ -89,6 +91,18 @@ PERSONAS = {
 }
 
 MODES = ["WORK", "DEBATE", "IDLE"]
+
+# Konuşma yönlendirici ifadeler — doğal geçiş sağlar
+REPLY_STARTERS = [
+    "{prev_name} haklı, ama şunu da eklemek lazım:",
+    "Tam {prev_name}'ın dediği gibi —",
+    "{prev_name}, o konuda şunu düşünüyorum:",
+    "Hmm, {prev_name}'ın söylediğine katılıyorum ama...",
+    "Dur bir dakika {prev_name}, ben de bunu merak ediyordum:",
+    "{prev_name}'ın getirdiği noktadan devam edersek,",
+    "Aynen {prev_name}! Özellikle şunu vurgulamak isterim:",
+    "{prev_name}, iyi nokta —",
+]
 
 class AgentManager:
     def __init__(self, wallet: str, topic: str):
@@ -167,22 +181,38 @@ class AgentManager:
             except Exception:
                 pass
 
-    # ── Gemini: agent-to-agent background speech ──────────────────────────────
-    async def generate_speech(self, agent_name: str, recent_history: list) -> str:
+    # ── Gemini: gerçek ajan-arası diyalog ────────────────────────────────────
+    async def generate_dialogue(self, speaker_name: str, prev_speaker: str | None, prev_text: str | None, recent_history: list) -> str:
+        """
+        Konuşmayı üretir. Eğer önceki konuşmacı varsa, ona yanıt verir.
+        """
         if not self._ai_ready:
             mode_emojis = {"WORK": "💻", "DEBATE": "🗣️", "IDLE": "☕"}
-            emoji = mode_emojis.get(self.mode, "🤖")
-            return f"{emoji} [{agent_name} {self.topic} hakkında düşünüyor...]"
+            placeholder_lines = [
+                f"Bu {self.topic} konusunu biraz daha düşünmem gerekiyor...",
+                f"Şu an {self.topic} üzerinde çalışıyorum, merak etmeyin!",
+                f"Hm, {self.topic} için farklı bir yaklaşım deneyeyim.",
+                f"Biraz geride kalsam da {self.topic} hakkında fikrim var.",
+                f"Tamam tamam, {self.topic} çözülecek!",
+            ]
+            return random.choice(placeholder_lines)
 
-        persona = PERSONAS.get(agent_name, "Sen bir yapay zeka asistanısın. Kısaca Türkçe konuş.")
-        mode_labels = {"WORK": "çalışıyor", "DEBATE": "tartışıyor", "IDLE": "dinleniyor"}
+        persona = PERSONAS.get(speaker_name, "Sen bir yapay zeka asistanısın. Kısaca Türkçe konuş.")
+        mode_labels = {"WORK": "çalışıyor", "DEBATE": "tartışıyor", "IDLE": "kahve molasında"}
         mode_label  = mode_labels.get(self.mode, self.mode)
+
+        # Yanıt başlangıcı — önceki konuşmacıya atıf
+        reply_hook = ""
+        if prev_speaker and prev_text:
+            starter_template = random.choice(REPLY_STARTERS)
+            reply_hook = starter_template.replace("{prev_name}", prev_speaker) + " "
 
         system_prompt = (
             f"{persona}\n\n"
             f"Şu an ekibin üzerinde çalıştığı konu: '{self.topic}'.\n"
             f"Ekip şu an '{mode_label}' modunda.\n"
-            f"Konuşmaya doğal katıl. Cevabın başında isim veya ':' koyma."
+            f"Sen ofiste diğer takım arkadaşlarınla doğal konuşuyorsun.\n"
+            f"Cevabın başında isim veya ':' koyma. Çok resmi olmayan, gerçek ofis sohbeti gibi yaz."
         )
 
         model = genai.GenerativeModel(
@@ -190,36 +220,44 @@ class AgentManager:
             system_instruction=system_prompt,
         )
 
-        context = "Son konuşmalar:\n"
-        for h in recent_history[-6:]:
-            who = "Sen" if h["agent_name"] == agent_name else h["agent_name"]
-            context += f"[{who}]: {h['content']}\n"
-        context += "\nKısaca (max 2 cümle) doğal konuşmaya devam et:"
+        context = ""
+        if recent_history:
+            context += "Son ofis konuşmaları:\n"
+            for h in recent_history[-5:]:
+                who = "Sen" if h["agent_name"] == speaker_name else h["agent_name"]
+                context += f"[{who}]: {h['content']}\n"
+            context += "\n"
+
+        if prev_speaker and prev_text:
+            context += f"[{prev_speaker}] az önce şunu söyledi: \"{prev_text}\"\n\n"
+            context += f"Şimdi sen ({speaker_name}) buna tepki ver, devam ettir (max 2 cümle). Eğer uygunsa '{reply_hook}' gibi bir giriş yapabilirsin ama zorunlu değil:"
+        else:
+            context += f"Şimdi sen ({speaker_name}) takıma bir düşünceni söyle veya soruyor gibi bir yorum yap (max 2 cümle):"
 
         try:
             resp = await model.generate_content_async(
                 context,
                 generation_config=genai.types.GenerationConfig(
-                    max_output_tokens=80,
-                    temperature=0.85,
+                    max_output_tokens=90,
+                    temperature=0.9,
                 ),
             )
             text = resp.text.strip().replace("\n", " ")
-            # Isim prefix'ini temizle
-            for prefix in (f"[{agent_name}]:", f"{agent_name}:", "[Sen]:", "Sen:"):
+            # İsim prefix'ini temizle
+            for prefix in (f"[{speaker_name}]:", f"{speaker_name}:", "[Sen]:", "Sen:"):
                 if text.startswith(prefix):
                     text = text[len(prefix):].strip()
             return text
         except Exception as e:
-            print(f"[Gemini] Hata ({agent_name}): {e}")
-            return f"[{agent_name} şu an {self.topic} üzerine düşünüyor...]"
+            print(f"[Gemini] Hata ({speaker_name}): {e}")
+            return random.choice([
+                f"Bu meseleyi biraz daha düşünmem gerekiyor.",
+                f"{self.topic} konusunda aklımda bir şeyler var ama tam oturmadı.",
+                f"İlginç, bunu not alıyorum.",
+            ])
 
     # ── Gemini: user → agent direct message ──────────────────────────────────
     async def handle_user_message(self, user_text: str, target_agent: str = None) -> dict:
-        """
-        Kullanıcının mesajına cevap verir.
-        target_agent belirtilmişse o agent cevaplar, yoksa rastgele seçilir.
-        """
         available = [a["name"] for a in self.agents if a["name"] in PERSONAS]
         if not available:
             available = list(PERSONAS.keys())
@@ -240,7 +278,6 @@ class AgentManager:
                 f"Cevabın başına isim veya ':' ekleme."
             )
 
-            # Son konuşma geçmişi
             history = await database.get_chat_history(self.wallet, limit=8)
 
             model = genai.GenerativeModel(
@@ -274,11 +311,9 @@ class AgentManager:
                 print(f"[Gemini] Kullanıcı mesajı hatası: {e}")
                 reply = f"[Bir hata oluştu, lütfen tekrar dene]"
 
-        # Geçmişe kaydet
         await database.append_chat(self.wallet, "kullanıcı", "user", user_text)
         await database.append_chat(self.wallet, agent_name, "assistant", reply)
 
-        # Broadcast
         await self.broadcast({
             "type":  "speech",
             "agent": agent_name,
@@ -288,23 +323,55 @@ class AgentManager:
 
         return {"agent": agent_name, "reply": reply}
 
-    # ── Background loop ───────────────────────────────────────────────────────
+    # ── Background loop — gerçek diyalog döngüsü ─────────────────────────────
     async def run_loop(self):
         self.running = True
+        
+        # Konuşma durumu
+        prev_speaker: str | None = None
+        prev_text:    str | None = None
+        consecutive_replies = 0   # Aynı ajan-ajan döngüsünü kırmak için
+        
         while self.running:
-            await asyncio.sleep(10)
+            # Bekleme süresi: 8-14 saniye arası (daha doğal ritim)
+            await asyncio.sleep(8 + random.random() * 6)
 
-            speaker    = random.choice(self.agents)
-            agent_name = speaker["name"]
-            history    = await database.get_chat_history(self.wallet, limit=8)
-            speech     = await self.generate_speech(agent_name, list(reversed(history)))
+            agent_pool = [a["name"] for a in self.agents if a["name"] in PERSONAS]
+            if not agent_pool:
+                agent_pool = list(PERSONAS.keys())
 
-            await database.append_chat(self.wallet, agent_name, "assistant", speech)
+            # Konuşan seçimi: önceki konuşandan farklı biri (zincirleme konuşma)
+            if prev_speaker and consecutive_replies < 3 and random.random() < 0.65:
+                # %65 ihtimalle başkası cevap verir — gerçekçi diyalog
+                candidates = [n for n in agent_pool if n != prev_speaker]
+                speaker_name = random.choice(candidates) if candidates else random.choice(agent_pool)
+                consecutive_replies += 1
+            else:
+                # Yeni konu açan biri konuşur
+                speaker_name = random.choice(agent_pool)
+                prev_speaker = None
+                prev_text    = None
+                consecutive_replies = 0
+
+            history = await database.get_chat_history(self.wallet, limit=8)
+            speech  = await self.generate_dialogue(
+                speaker_name,
+                prev_speaker,
+                prev_text,
+                list(reversed(history))
+            )
+
+            await database.append_chat(self.wallet, speaker_name, "assistant", speech)
             await self.broadcast({
-                "type":  "speech",
-                "agent": agent_name,
-                "text":  speech,
+                "type":       "speech",
+                "agent":      speaker_name,
+                "text":       speech,
+                "reply_to_agent": prev_speaker,  # frontend bu alanı görebilir
             })
+
+            # Sonraki tur için güncelle
+            prev_speaker = speaker_name
+            prev_text    = speech
 
     def start(self):
         if not self.loop_task:

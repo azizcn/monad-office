@@ -15,6 +15,7 @@ useGLTF.preload('/agent.glb');
 
 const GROUND_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
+
 // ─── Camera Rig ───────────────────────────────────────────────────────────────
 function CameraRig({ fov, panRef }) {
   const { camera } = useThree();
@@ -70,7 +71,8 @@ const AGENT_COLORS = {
 
 // ─── Sitting Agent (agent.glb – static pose, no animations needed) ───────────
 const SittingAgent = ({ agent, agentScale, AGENT_Y, onPointerDown, dragMode }) => {
-  const groupRef = useRef();
+  const groupRef  = useRef();
+  const targetPos = useRef(new THREE.Vector3(agent.position[0], AGENT_Y, agent.position[2]));
   const { scene: rawScene } = useGLTF('/agent.glb');
 
   const clonedScene = useMemo(() => {
@@ -91,8 +93,15 @@ const SittingAgent = ({ agent, agentScale, AGENT_Y, onPointerDown, dragMode }) =
 
   const rotationY = agent.rotationY ?? 0;
 
-  // Smoothly snap to target when position/rotation changes
-  const targetPos = useRef(new THREE.Vector3(agent.position[0], AGENT_Y, agent.position[2]));
+  // Lerp fix: position prop yerine sadece useEffect + useFrame kontrol eder.
+  // R3F her render'da position prop'u THREE.js objesine yazardı — bu lerp'i ezerdi.
+  useEffect(() => {
+    if (groupRef.current) {
+      groupRef.current.position.set(agent.position[0], AGENT_Y, agent.position[2]);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // Sadece mount'ta
+
   useEffect(() => {
     targetPos.current.set(agent.position[0], AGENT_Y, agent.position[2]);
   }, [agent.position, AGENT_Y]);
@@ -110,7 +119,6 @@ const SittingAgent = ({ agent, agentScale, AGENT_Y, onPointerDown, dragMode }) =
   return (
     <group
       ref={groupRef}
-      position={[agent.position[0], AGENT_Y, agent.position[2]]}
       scale={agentScale}
       onPointerDown={dragMode ? (e) => { e.stopPropagation(); onPointerDown(e, agent.name); } : undefined}
     >
@@ -137,7 +145,7 @@ const SittingAgent = ({ agent, agentScale, AGENT_Y, onPointerDown, dragMode }) =
         </mesh>
       )}
 
-      <SpeechBubble name={agent.name} text={agent.speech} position={[0, 0, 0]} />
+      <SpeechBubble name={agent.name} text={agent.speech} replyTo={agent.replyTo ?? null} position={[0, 0, 0]} />
     </group>
   );
 };
@@ -170,6 +178,14 @@ const WalkingAgent = ({ agent, agentScale, AGENT_Y, onPointerDown, dragMode, hot
   const { actions, mixer } = useAnimations(animations, groupRef);
   const targetPos   = useRef(new THREE.Vector3(agent.position[0], AGENT_Y, agent.position[2]));
   const currentAnim = useRef(null);
+
+  // Lerp fix: mount'ta bir kez pozisyonu ayarla, sonra sadece useFrame kontrol eder
+  useEffect(() => {
+    if (groupRef.current) {
+      groupRef.current.position.set(agent.position[0], AGENT_Y, agent.position[2]);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // Sadece mount'ta
 
   useEffect(() => {
     targetPos.current.set(agent.position[0], AGENT_Y, agent.position[2]);
@@ -209,15 +225,17 @@ const WalkingAgent = ({ agent, agentScale, AGENT_Y, onPointerDown, dragMode, hot
       groupRef.current.rotation.y = THREE.MathUtils.lerp(groupRef.current.rotation.y, rotationY, delta * 10);
     } else {
       const dist = pos.distanceTo(targetPos.current);
-      pos.lerp(targetPos.current, Math.min(delta * 3, 1));
+      pos.lerp(targetPos.current, Math.min(delta * 4, 1));
 
       if (dist > 0.05) {
         const dir   = targetPos.current.clone().sub(pos).normalize();
         const angle = Math.atan2(dir.x, dir.z);
         groupRef.current.rotation.y = THREE.MathUtils.lerp(groupRef.current.rotation.y, angle, delta * 8);
+      } else {
+        groupRef.current.rotation.y = THREE.MathUtils.lerp(groupRef.current.rotation.y, rotationY, delta * 8);
       }
 
-      const isMoving = dist > 0.2;
+      const isMoving = dist > 0.1;
       const desired  = isMoving ? (actions['Walk'] ? 'Walk' : 'Run') : (hotspotAnim || 'Idle');
       if (currentAnim.current !== desired && actions[desired]) {
         const from = currentAnim.current && actions[currentAnim.current];
@@ -236,7 +254,6 @@ const WalkingAgent = ({ agent, agentScale, AGENT_Y, onPointerDown, dragMode, hot
   return (
     <group
       ref={groupRef}
-      position={[agent.position[0], AGENT_Y, agent.position[2]]}
       scale={agentScale}
       onPointerDown={dragMode ? (e) => { e.stopPropagation(); onPointerDown(e, agent.name); } : undefined}
     >
@@ -268,32 +285,47 @@ const WalkingAgent = ({ agent, agentScale, AGENT_Y, onPointerDown, dragMode, hot
         </mesh>
       )}
 
-      <SpeechBubble name={agent.name} text={agent.speech} position={[0, 0, 0]} />
+      <SpeechBubble name={agent.name} text={agent.speech} replyTo={agent.replyTo ?? null} position={[0, 0, 0]} />
     </group>
   );
 };
 
-// ─── Agent dispatcher ─────────────────────────────────────────────────────────
+// ─── Agent dispatcher ───────────────────────────────────────────────────────────────────
 const Agent = ({ agent, onPointerDown }) => {
   const agentScale = useStore(s => s.agentScale);
   const groundY    = useStore(s => s.groundY);
-  const dragMode   = useStore(s => s.dragMode);
-  const hotspots   = useStore(s => s.hotspots);
+  const dragMode      = useStore(s => s.dragMode);
+  const meetingActive = useStore(s => s.meetingActive);
+  const globalMode    = useStore(s => s.globalMode);
+  const hotspots      = useStore(s => s.hotspots);
 
-  const activeHotspot = hotspots.find(h => {
-    const dx = agent.position[0] - h.cx;
-    const dz = agent.position[2] - h.cz;
-    return (dx * dx + dz * dz) <= h.radius * h.radius;
+  // Aktif moda göre sahipli hotspot'u bul (Work: desk, Meeting: meeting)
+  const targetType = (meetingActive || globalMode === 'DEBATE') ? 'meeting' : 'desk';
+  const assignedHotspot = hotspots.find(h => h.type === targetType && h.assignedAgent === agent.name);
+
+  // Sonra proximity ile aktif hotspot'u bul (offset hesaba katılarak)
+  const proximityHotspot = hotspots.find(h => {
+    const targetX = h.cx + (h.offsetX || 0);
+    const targetZ = h.cz + (h.offsetZ || 0);
+    const dx = agent.position[0] - targetX;
+    const dz = agent.position[2] - targetZ;
+    const radiusSq = Math.max(h.radius, 2) * Math.max(h.radius, 2);
+    return (dx * dx + dz * dz) <= radiusSq;
   });
 
-  const hAnim = activeHotspot?.anim || 'Idle';
-  const useSitting = agent.useSittingModel || (activeHotspot && hAnim === 'SittingModel');
-  const hotspotAnim = activeHotspot && hAnim !== 'SittingModel' ? hAnim : null;
+  // Atanmış hotspot öncelikli; yoksa proximity ile bulunan kullanılır
+  const activeHotspot = assignedHotspot ?? proximityHotspot;
 
-  // Compute final overrides
-  const targetX = activeHotspot ? activeHotspot.cx + (activeHotspot.offsetX || 0) : agent.position[0];
-  const targetZ = activeHotspot ? activeHotspot.cz + (activeHotspot.offsetZ || 0) : agent.position[2];
-  const targetY = groundY + agentScale * 1.0 + (agent.yOffset ?? 0) + (activeHotspot ? (activeHotspot.yOffset || 0) : 0);
+  const hAnim = activeHotspot?.anim || 'Idle2';
+  // Koltuk/masa tipi hotspot'larda otomatik oturma; ya da anim=SittingModel ise
+  const autoSit  = activeHotspot && (hAnim === 'SittingModel');
+  const useSitting   = agent.useSittingModel || autoSit;
+  const hotspotAnim  = activeHotspot && !autoSit ? hAnim : null;
+
+  // Final overrides
+  const targetX   = activeHotspot ? activeHotspot.cx + (activeHotspot.offsetX || 0) : agent.position[0];
+  const targetZ   = activeHotspot ? activeHotspot.cz + (activeHotspot.offsetZ || 0) : agent.position[2];
+  const targetY   = groundY + agentScale * 1.0 + (agent.yOffset ?? 0) + (activeHotspot ? (activeHotspot.yOffset || 0) : 0);
   const rotationY = activeHotspot && activeHotspot.rotationY !== undefined ? activeHotspot.rotationY : (agent.rotationY ?? 0);
 
   const overridenAgent = {
@@ -340,19 +372,20 @@ const AgentFallback = ({ agent }) => {
 // walkZone mode: drag to draw rectangle. hotspot mode: click to place.
 function ZoneEditorLayer() {
   const { camera, gl } = useThree();
-  const zoneEditorMode = useStore(s => s.zoneEditorMode);
-  const walkZones      = useStore(s => s.walkZones);
-  const hotspots       = useStore(s => s.hotspots);
-  const addWalkZone    = useStore(s => s.addWalkZone);
-  const addHotspot     = useStore(s => s.addHotspot);
-  const removeWalkZone = useStore(s => s.removeWalkZone);
-  const removeHotspot  = useStore(s => s.removeHotspot);
+  const zoneEditorMode     = useStore(s => s.zoneEditorMode);
+  const setZoneEditorMode  = useStore(s => s.setZoneEditorMode);
+  const hotspots           = useStore(s => s.hotspots);
+  const removeHotspot      = useStore(s => s.removeHotspot);
+  const addHotspot         = useStore(s => s.addHotspot);
+  const paths              = useStore(s => s.paths);
+  const currentPathPoints  = useStore(s => s.currentPathPoints);
+  const addPathPoint       = useStore(s => s.addPathPoint);
+  const clearPathPoints    = useStore(s => s.clearPathPoints);
+  const addPath            = useStore(s => s.addPath);
+  const removePath         = useStore(s => s.removePath);
+  const agents             = useStore(s => s.agents);
 
-  // Drag-to-draw preview state
-  const [preview, setPreview] = useState(null); // { cx, cz, width, height }
-  const dragStart = useRef(null); // ground-space start point
-
-  const raycaster = useRef(new THREE.Raycaster());
+  const raycaster  = useRef(new THREE.Raycaster());
   const floorPlane = useMemo(() => new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), []);
 
   const screenToGround = useCallback((clientX, clientY) => {
@@ -366,133 +399,154 @@ function ZoneEditorLayer() {
     return raycaster.current.ray.intersectPlane(floorPlane, hit) ? hit : null;
   }, [camera, gl, floorPlane]);
 
-  // ── walkZone: drag-to-draw ──────────────────────────────────────────────────
+  // ── PATH: click-to-add waypoints ──────────────────────────────────────────
   useEffect(() => {
-    if (zoneEditorMode !== 'walkZone') return;
-
+    if (zoneEditorMode !== 'path') return;
     const canvas = gl.domElement;
 
-    const onDown = (e) => {
-      if (e.button !== 0) return;
+    let lastClickTime = 0;
+
+    const onClick = (e) => {
+      const now = Date.now();
       const hit = screenToGround(e.clientX, e.clientY);
       if (!hit) return;
-      dragStart.current = { x: hit.x, z: hit.z };
-      setPreview({ cx: hit.x, cz: hit.z, width: 0, height: 0 });
-    };
 
-    const onMove = (e) => {
-      if (!dragStart.current) return;
-      const hit = screenToGround(e.clientX, e.clientY);
-      if (!hit) return;
-      const width  = Math.abs(hit.x - dragStart.current.x);
-      const height = Math.abs(hit.z - dragStart.current.z);
-      const cx = (hit.x + dragStart.current.x) / 2;
-      const cz = (hit.z + dragStart.current.z) / 2;
-      setPreview({ cx, cz, width: Math.max(width, 0.5), height: Math.max(height, 0.5) });
-    };
-
-    const onUp = (e) => {
-      if (!dragStart.current) return;
-      const hit = screenToGround(e.clientX, e.clientY);
-      if (hit) {
-        const width  = Math.abs(hit.x - dragStart.current.x);
-        const height = Math.abs(hit.z - dragStart.current.z);
-        if (width > 0.5 || height > 0.5) {
-          const cx = (hit.x + dragStart.current.x) / 2;
-          const cz = (hit.z + dragStart.current.z) / 2;
-          addWalkZone({
-            cx: parseFloat(cx.toFixed(2)),
-            cz: parseFloat(cz.toFixed(2)),
-            width:  parseFloat(Math.max(width, 1).toFixed(2)),
-            height: parseFloat(Math.max(height, 1).toFixed(2)),
-          });
-        }
+      // Çift tıklama → yolu tamamla
+      if (now - lastClickTime < 350 && currentPathPoints.length >= 1) {
+        addPath(currentPathPoints, `Yol ${paths.length + 1}`);
+        setZoneEditorMode(null);
+        return;
       }
-      dragStart.current = null;
-      setPreview(null);
+      lastClickTime = now;
+      addPathPoint({ x: parseFloat(hit.x.toFixed(2)), z: parseFloat(hit.z.toFixed(2)) });
     };
 
-    canvas.addEventListener('pointerdown', onDown);
-    canvas.addEventListener('pointermove', onMove);
-    canvas.addEventListener('pointerup',   onUp);
-    return () => {
-      canvas.removeEventListener('pointerdown', onDown);
-      canvas.removeEventListener('pointermove', onMove);
-      canvas.removeEventListener('pointerup',   onUp);
-      dragStart.current = null;
-      setPreview(null);
-    };
-  }, [zoneEditorMode, screenToGround, addWalkZone, gl]);
+    canvas.addEventListener('click', onClick);
+    return () => canvas.removeEventListener('click', onClick);
+  }, [zoneEditorMode, screenToGround, addPathPoint, addPath, clearPathPoints, setZoneEditorMode, currentPathPoints, paths.length, gl]);
 
-  // ── hotspot: click to place ─────────────────────────────────────────────────
+  // ── HOTSPOT: click to place ────────────────────────────────────────────────
   useEffect(() => {
     if (zoneEditorMode !== 'hotspot') return;
     const canvas = gl.domElement;
     const handleClick = (e) => {
       const hit = screenToGround(e.clientX, e.clientY);
       if (!hit) return;
-      addHotspot({ cx: parseFloat(hit.x.toFixed(2)), cz: parseFloat(hit.z.toFixed(2)), radius: 5, type: 'desk' });
+      addHotspot({ cx: parseFloat(hit.x.toFixed(2)), cz: parseFloat(hit.z.toFixed(2)), radius: 2, type: 'desk' });
     };
     canvas.addEventListener('click', handleClick);
     return () => canvas.removeEventListener('click', handleClick);
   }, [zoneEditorMode, screenToGround, addHotspot, gl]);
 
-  if (!zoneEditorMode) return null;
+  // ── Render ─────────────────────────────────────────────────────────────────
+  // Tüm yollar (kaydedilmiş) + şu an çizilmekte olan yol
+  const allPathLines = useMemo(() => {
+    const lines = [];
+
+    // Kayıtlı yollar (turuncu)
+    paths.forEach(path => {
+      if (path.points.length >= 2) {
+        for (let i = 0; i < path.points.length - 1; i++) {
+          lines.push({
+            id: `${path.id}_${i}`, pathId: path.id,
+            x1: path.points[i].x,   z1: path.points[i].z,
+            x2: path.points[i+1].x, z2: path.points[i+1].z,
+            color: '#f59e0b', saved: true,
+          });
+        }
+      }
+    });
+
+    // Çizilmekte olan yol (beyaz/sarı)
+    if (currentPathPoints.length >= 2) {
+      for (let i = 0; i < currentPathPoints.length - 1; i++) {
+        lines.push({
+          id: `cur_${i}`, pathId: null,
+          x1: currentPathPoints[i].x,   z1: currentPathPoints[i].z,
+          x2: currentPathPoints[i+1].x, z2: currentPathPoints[i+1].z,
+          color: '#fde68a', saved: false,
+        });
+      }
+    }
+
+    return lines;
+  }, [paths, currentPathPoints]);
+
+  const HOTSPOT_COLORS = {
+    desk: '#38bdf8', printer: '#fb923c', coffee: '#fbbf24',
+    meeting: '#a78bfa', default: '#60a5fa',
+  };
 
   return (
     <group>
-      {/* Live drag preview rectangle */}
-      {preview && preview.width > 0 && preview.height > 0 && (
-        <group position={[preview.cx, 0.08, preview.cz]}>
-          <mesh rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[preview.width, preview.height]} />
-            <meshBasicMaterial color="#22c55e" transparent opacity={0.35} side={THREE.DoubleSide} />
-          </mesh>
-          <lineSegments rotation={[-Math.PI / 2, 0, 0]}>
-            <edgesGeometry args={[new THREE.PlaneGeometry(preview.width, preview.height)]} />
-            <lineBasicMaterial color="#4ade80" />
-          </lineSegments>
-        </group>
-      )}
+      {/* Kayıtlı yollar — turuncu çizgiler */}
+      {allPathLines.map(line => {
+        const dx = line.x2 - line.x1, dz = line.z2 - line.z1;
+        const len = Math.sqrt(dx*dx + dz*dz);
+        const mx  = (line.x1 + line.x2) / 2;
+        const mz  = (line.z1 + line.z2) / 2;
+        const angle = Math.atan2(dx, dz);
+        return (
+          <group key={line.id} position={[mx, 0.1, mz]} rotation={[0, angle, 0]}>
+            <mesh rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry args={[0.25, len]} />
+              <meshBasicMaterial color={line.color} transparent opacity={line.saved ? 0.75 : 0.5} side={THREE.DoubleSide} />
+            </mesh>
+            {/* Waypoint noktaları */}
+            {[[-len/2, line.x1, line.z1], [len/2, line.x2, line.z2]].map(([offset, , ], idx) => (
+              <mesh key={idx} position={[0, 0, offset]}>
+                <sphereGeometry args={[0.18, 8, 8]} />
+                <meshBasicMaterial color={line.color} />
+              </mesh>
+            ))}
+          </group>
+        );
+      })}
 
-      {/* Walk zones – green rectangles on the floor */}
-      {walkZones.map(zone => (
-        <group key={zone.id} position={[zone.cx, 0.05, zone.cz]}>
-          <mesh rotation={[-Math.PI / 2, 0, 0]}
-            onClick={zoneEditorMode === 'delete' ? (e) => { e.stopPropagation(); removeWalkZone(zone.id); } : undefined}
-          >
-            <planeGeometry args={[zone.width, zone.height]} />
-            <meshBasicMaterial color="#22c55e" transparent opacity={0.22} side={THREE.DoubleSide} />
+      {/* Silme modunda yol silme trigger'ları */}
+      {zoneEditorMode === 'delete' && paths.map(path => {
+        if (!path.points.length) return null;
+        const cx = path.points.reduce((s, p) => s + p.x, 0) / path.points.length;
+        const cz = path.points.reduce((s, p) => s + p.z, 0) / path.points.length;
+        return (
+          <mesh key={path.id} position={[cx, 0.3, cz]}
+            onClick={(e) => { e.stopPropagation(); removePath(path.id); }}>
+            <sphereGeometry args={[0.4, 8, 8]} />
+            <meshBasicMaterial color="#f87171" />
           </mesh>
-          <lineSegments rotation={[-Math.PI / 2, 0, 0]}>
-            <edgesGeometry args={[new THREE.PlaneGeometry(zone.width, zone.height)]} />
-            <lineBasicMaterial color="#22c55e" />
-          </lineSegments>
-        </group>
-      ))}
+        );
+      })}
 
-      {/* Hotspots – blue circles */}
+      {/* Hotspots */}
       {hotspots.map(hs => {
-        const HOTSPOT_COLORS = {
-          desk:     '#38bdf8',
-          printer:  '#fb923c',
-          coffee:   '#fbbf24',
-          meeting:  '#a78bfa',
-          default:  '#60a5fa',
-        };
         const color = HOTSPOT_COLORS[hs.type] ?? HOTSPOT_COLORS.default;
+        const assignedAgent = hs.assignedAgent
+          ? agents.find(a => a.name === hs.assignedAgent)
+          : null;
+        const agentColor = assignedAgent
+          ? (AGENT_COLORS[assignedAgent.name] ?? '#94a3b8')
+          : color;
+
         return (
           <group key={hs.id} position={[hs.cx, 0.06, hs.cz]}>
+            {/* Temel daire */}
             <mesh rotation={[-Math.PI / 2, 0, 0]}
-              onClick={zoneEditorMode === 'delete' ? (e) => { e.stopPropagation(); removeHotspot(hs.id); } : undefined}
-            >
+              onClick={zoneEditorMode === 'delete' ? (e) => { e.stopPropagation(); removeHotspot(hs.id); } : undefined}>
               <circleGeometry args={[hs.radius, 32]} />
-              <meshBasicMaterial color={color} transparent opacity={0.28} side={THREE.DoubleSide} />
+              <meshBasicMaterial color={assignedAgent ? agentColor : color} transparent opacity={0.18} side={THREE.DoubleSide} />
             </mesh>
+            {/* Dış halka */}
             <mesh rotation={[-Math.PI / 2, 0, 0]}>
-              <ringGeometry args={[hs.radius - 0.3, hs.radius, 48]} />
-              <meshBasicMaterial color={color} transparent opacity={0.7} side={THREE.DoubleSide} />
+              <ringGeometry args={[hs.radius - 0.2, hs.radius, 48]} />
+              <meshBasicMaterial color={assignedAgent ? agentColor : color} transparent opacity={assignedAgent ? 0.9 : 0.6} side={THREE.DoubleSide} />
             </mesh>
+            {/* Atanmış ajan — ortada parlayan küçük top */}
+            {assignedAgent && (
+              <mesh position={[0, 0.5, 0]}>
+                <sphereGeometry args={[0.35, 12, 12]} />
+                <meshBasicMaterial color={agentColor} />
+              </mesh>
+            )}
           </group>
         );
       })}
@@ -574,7 +628,7 @@ function HotspotDummyModel() {
   const hs = hotspots.find(h => h.id === editingHotspotId);
   if (!hs) return null;
 
-  const anim = hs.anim || 'Idle';
+  const anim = hs.anim || 'Idle2';
   const targetY = groundY + agentScale * 1.0 + (hs.yOffset || 0);
 
   const dummyAgent = {
@@ -614,9 +668,17 @@ export default function Scene() {
   const zoneEditorMode = useStore((state) => state.zoneEditorMode);
 
   const [fov, setFov] = useState(28);
-  const handleWheel = useCallback((e) => {
-    e.preventDefault();
-    setFov((prev) => Math.max(8, Math.min(160, prev + e.deltaY * 0.04)));
+  const containerRef  = useRef(null);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e) => {
+      e.preventDefault();
+      setFov((prev) => Math.max(8, Math.min(160, prev + e.deltaY * 0.04)));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
   const panRef  = useRef({ x: 0, z: 3.5 });
@@ -646,36 +708,36 @@ export default function Scene() {
   const handleMouseLeave = useCallback(() => { dragRef.current = null; }, []);
 
   const ZONE_CURSORS = {
-    walkZone: 'cell',
-    hotspot:  'crosshair',
-    delete:   'not-allowed',
+    path:    'crosshair',
+    hotspot: 'crosshair',
+    delete:  'not-allowed',
   };
   const cursor = zoneEditorMode
-    ? (ZONE_CURSORS[zoneEditorMode] ?? 'cell')
+    ? (ZONE_CURSORS[zoneEditorMode] ?? 'crosshair')
     : dragMode
     ? 'crosshair'
     : dragRef.current ? 'grabbing' : 'grab';
 
-  // Banner content
   const ZONE_BANNERS = {
-    walkZone: { icon: '🟩', text: 'ZEMİN ÇIZIM MODU — Basılı tut ve sürükle → yürüme bölgesi çiz', color: '#22c55e' },
-    hotspot:  { icon: '🔵', text: 'HOT-SPOT MODU — Sahneye tıklayarak etkileşim noktası ekle',       color: '#38bdf8' },
-    delete:   { icon: '🗑', text: 'SİLME MODU — Bölge/noktaya tıklayarak sil',                       color: '#f87171' },
+    path:    { icon: '🛤️', text: 'YOL ÇİZİM MODU — Tıkla: nokta ekle | Çift tıkla: yolu tamamla', color: '#f59e0b' },
+    hotspot: { icon: '🔵', text: 'HOT-SPOT MODU — Sahneye tıklayarak etkileşim noktası ekle',    color: '#38bdf8' },
+    delete:  { icon: '🗑', text: 'SİLME MODU — Bölge/noktaya tıklayarak sil',                    color: '#f87171' },
   };
   const zoneBanner = zoneEditorMode ? ZONE_BANNERS[zoneEditorMode] : null;
 
   return (
     <div
+      ref={containerRef}
       style={{
         width: '100%', height: '100%',
         background: '#080c18',
         cursor,
         userSelect: 'none',
+        position: 'relative',
         outline: dragMode ? '2px solid rgba(245,158,11,0.35)'
-               : zoneEditorMode ? '2px solid rgba(34,197,94,0.35)'
+               : zoneEditorMode ? '2px solid rgba(245,158,11,0.25)'
                : 'none',
       }}
-      onWheel={handleWheel}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
@@ -788,6 +850,22 @@ export default function Scene() {
           <HotspotDummyModel />
           {/* Zone editor overlay – always rendered when zoneEditorMode is set */}
           <ZoneEditorLayer />
+
+          {/* Hedef noktı marker’ları (printer=turuncu, coffee=sarı) */}
+          {/* Printer spots */}
+          {[[-8.0,4.0],[-6.5,5.5],[-9.0,2.5]].map(([x,z],i) => (
+            <mesh key={`pr${i}`} position={[x, 0.15, z]}>
+              <cylinderGeometry args={[0.25, 0.25, 0.12, 16]} />
+              <meshBasicMaterial color="#fb923c" transparent opacity={0.7} />
+            </mesh>
+          ))}
+          {/* Coffee spots */}
+          {[[-7.8,2.9],[-7.2,4.2],[-8.5,3.6]].map(([x,z],i) => (
+            <mesh key={`cf${i}`} position={[x, 0.15, z]}>
+              <cylinderGeometry args={[0.25, 0.25, 0.12, 16]} />
+              <meshBasicMaterial color="#fbbf24" transparent opacity={0.7} />
+            </mesh>
+          ))}
         </Suspense>
       </Canvas>
 

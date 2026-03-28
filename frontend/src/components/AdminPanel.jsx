@@ -688,34 +688,35 @@ function HotspotDummyEditor({ hs, onClose, updateHotspot }) {
   );
 }
 
-// ─── Zone Editor Panel ────────────────────────────────────────────────────────
+// ─── Zone/Path/Hotspot Editor Panel ──────────────────────────────────────────
 function ZoneEditorPanel() {
-  const zoneEditorMode  = useStore(s => s.zoneEditorMode);
-  const setZoneMode     = useStore(s => s.setZoneEditorMode);
-  const walkZones       = useStore(s => s.walkZones);
-  const hotspots        = useStore(s => s.hotspots);
-  const updateWalkZone  = useStore(s => s.updateWalkZone);
-  const removeWalkZone  = useStore(s => s.removeWalkZone);
-  const updateHotspot   = useStore(s => s.updateHotspot);
-  const removeHotspot   = useStore(s => s.removeHotspot);
-  const editingHotspotId = useStore(s => s.editingHotspotId);
+  const zoneEditorMode      = useStore(s => s.zoneEditorMode);
+  const setZoneMode         = useStore(s => s.setZoneEditorMode);
+  const hotspots            = useStore(s => s.hotspots);
+  const paths               = useStore(s => s.paths);
+  const currentPathPoints   = useStore(s => s.currentPathPoints);
+  const updateHotspot       = useStore(s => s.updateHotspot);
+  const removeHotspot       = useStore(s => s.removeHotspot);
+  const removePath          = useStore(s => s.removePath);
+  const addPath             = useStore(s => s.addPath);
+  const clearPathPoints     = useStore(s => s.clearPathPoints);
+  const editingHotspotId    = useStore(s => s.editingHotspotId);
   const setEditingHotspotId = useStore(s => s.setEditingHotspotId);
+  const agents              = useStore(s => s.agents);
 
-  // If a hotspot is being edited, only show its dedicated editor
   if (editingHotspotId) {
     const hs = hotspots.find(h => h.id === editingHotspotId);
-    if (!hs) {
-      setEditingHotspotId(null);
-      return null;
-    }
+    if (!hs) { setEditingHotspotId(null); return null; }
     return <HotspotDummyEditor hs={hs} onClose={() => setEditingHotspotId(null)} updateHotspot={updateHotspot} />;
   }
 
   const ZONE_MODES = [
-    { id: 'walkZone', label: 'Zemin Ekle',    icon: '🟩', color: '#22c55e' },
-    { id: 'hotspot',  label: 'Hot-Spot Ekle', icon: '🔵', color: '#38bdf8' },
-    { id: 'delete',   label: 'Sil',           icon: '🗑', color: '#f87171' },
+    { id: 'path',    label: 'Yol Çiz',        icon: '🛤️', color: '#f59e0b' },
+    { id: 'hotspot', label: 'Hotspot Ekle',   icon: '🔵', color: '#38bdf8' },
+    { id: 'delete',  label: 'Sil',            icon: '🗑', color: '#f87171' },
   ];
+
+
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -724,11 +725,22 @@ function ZoneEditorPanel() {
       <div style={{ display: 'flex', gap: 5 }}>
         {ZONE_MODES.map(m => (
           <button key={m.id}
-            onClick={() => setZoneMode(zoneEditorMode === m.id ? null : m.id)}
+            onClick={() => {
+              if (m.id === 'path' && zoneEditorMode === 'path') {
+                // Butona tekrar basılınca → yolu tamamla veya iptal
+                if (currentPathPoints.length >= 2) {
+                  addPath(currentPathPoints, `Yol ${paths.length + 1}`);
+                } else {
+                  clearPathPoints();
+                  setZoneMode(null);
+                }
+              } else {
+                setZoneMode(zoneEditorMode === m.id ? null : m.id);
+              }
+            }}
             style={{
               flex: 1, padding: '7px 0', borderRadius: 8, border: 'none',
-              background: zoneEditorMode === m.id
-                ? `${m.color}30` : 'rgba(255,255,255,0.05)',
+              background: zoneEditorMode === m.id ? `${m.color}30` : 'rgba(255,255,255,0.05)',
               color: zoneEditorMode === m.id ? m.color : 'rgba(255,255,255,0.45)',
               cursor: 'pointer', fontSize: 10, fontWeight: 700,
               outline: zoneEditorMode === m.id ? `1px solid ${m.color}60` : '1px solid rgba(255,255,255,0.08)',
@@ -736,70 +748,60 @@ function ZoneEditorPanel() {
             }}
           >
             <div style={{ fontSize: 14 }}>{m.icon}</div>
-            <div style={{ marginTop: 2 }}>{m.label}</div>
+            <div style={{ marginTop: 2, whiteSpace: 'nowrap' }}>
+              {m.id === 'path' && zoneEditorMode === 'path' && currentPathPoints.length >= 2
+                ? '✓ Tamamla' : m.label}
+            </div>
           </button>
         ))}
       </div>
 
-      {/* Hint */}
-      {zoneEditorMode && zoneEditorMode !== 'delete' && (
+      {/* Hints */}
+      {zoneEditorMode === 'path' && (
         <div style={{
-          background: 'rgba(34,197,94,0.07)', border: '1px solid rgba(34,197,94,0.2)',
+          background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.25)',
           borderRadius: 8, padding: '7px 10px', fontSize: 10,
-          color: 'rgba(34,197,94,0.8)', lineHeight: 1.5,
+          color: 'rgba(245,158,11,0.9)', lineHeight: 1.6,
         }}>
-          {zoneEditorMode === 'walkZone'
-            ? <>💡 <strong>Sahnede bas ve sürükle</strong> — yeşil yürüme bölgesi çizilecek. <span style={{color:'rgba(34,197,94,0.55)'}}>DB'ye otomatik kaydedilir.</span></>
-            : <>💡 <strong>3D sahnede boş bir yere tıklayın</strong> — mavi etkileşim noktası oluşturulacak. <span style={{color:'rgba(56,189,248,0.55)'}}>DB'ye otomatik kaydedilir.</span></>
-          }
+          🛤️ <strong>Sahneye tıkla</strong> — her tıklamada yol noktası eklenir.<br/>
+          <span style={{ opacity: 0.7 }}>Çift tıkla veya <strong>Tamamla</strong> butonuna bas → yol kaydedilir.</span>
+          {currentPathPoints.length > 0 && (
+            <div style={{ marginTop: 4, opacity: 0.8 }}>
+              📍 {currentPathPoints.length} nokta eklendi
+              <button onClick={() => clearPathPoints()} style={{
+                marginLeft: 8, padding: '1px 8px', borderRadius: 4, border: '1px solid rgba(245,158,11,0.4)',
+                background: 'transparent', color: '#f59e0b', cursor: 'pointer', fontSize: 9,
+              }}>İptal</button>
+            </div>
+          )}
         </div>
       )}
-      {zoneEditorMode === 'delete' && (
+      {zoneEditorMode === 'hotspot' && (
         <div style={{
-          background: 'rgba(239,68,68,0.07)', border: '1px solid rgba(239,68,68,0.2)',
+          background: 'rgba(56,189,248,0.07)', border: '1px solid rgba(56,189,248,0.2)',
           borderRadius: 8, padding: '7px 10px', fontSize: 10,
-          color: 'rgba(239,68,68,0.8)', lineHeight: 1.5,
+          color: 'rgba(56,189,248,0.8)', lineHeight: 1.5,
         }}>
-          🗑 <strong>Sahneye çizilmiş bir bölgeye tıklayın</strong> — üzerine tıklanan bölge silinecek.
+          🔵 <strong>3D sahnede boş bir yere tıklayın</strong> — etkileşim noktası oluşturulacak.
+          <span style={{ color: 'rgba(56,189,248,0.5)' }}> DB'ye otomatik kaydedilir.</span>
         </div>
       )}
 
-      {/* Walk zones list */}
-      {walkZones.length > 0 && (
+      {/* Paths list */}
+      {paths.length > 0 && (
         <div style={{
-          background: 'rgba(34,197,94,0.05)', border: '1px solid rgba(34,197,94,0.15)',
+          background: 'rgba(245,158,11,0.05)', border: '1px solid rgba(245,158,11,0.15)',
           borderRadius: 8, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 5,
         }}>
           <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase',
-            color: 'rgba(34,197,94,0.7)', marginBottom: 2 }}>🟩 Yürüme Bölgeleri ({walkZones.length})</div>
-          {walkZones.map(z => (
-            <div key={z.id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <input
-                value={z.label} onChange={e => updateWalkZone(z.id, { label: e.target.value })}
-                style={{
-                  flex: 1, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)',
-                  borderRadius: 5, padding: '3px 7px', color: '#e2e8f0', fontSize: 10, outline: 'none',
-                }}
-              />
-              <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.3)', fontFamily: 'monospace', minWidth: 80 }}>
-                {z.cx.toFixed(1)}, {z.cz.toFixed(1)}
-              </span>
-              <span style={{ fontSize: 9, color: 'rgba(34,197,94,0.6)', minWidth: 60 }}>
-                {z.width}×{z.height}
-              </span>
-              {/* Width/Height tiny sliders */}
-              <input type="range" min={2} max={80} value={z.width}
-                onChange={e => updateWalkZone(z.id, { width: Number(e.target.value) })}
-                style={{ width: 40, accentColor: '#22c55e' }} title="Genişlik"
-              />
-              <input type="range" min={2} max={80} value={z.height}
-                onChange={e => updateWalkZone(z.id, { height: Number(e.target.value) })}
-                style={{ width: 40, accentColor: '#22c55e' }} title="Derinlik"
-              />
-              <button onClick={() => removeWalkZone(z.id)} style={{
+            color: 'rgba(245,158,11,0.7)', marginBottom: 2 }}>🛤️ Çizili Yollar ({paths.length})</div>
+          {paths.map(p => (
+            <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ flex: 1, fontSize: 10, color: '#e2e8f0' }}>{p.label}</span>
+              <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.3)' }}>{p.points.length} nokta</span>
+              <button onClick={() => removePath(p.id)} style={{
                 background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.25)',
-                borderRadius: 5, color: '#f87171', cursor: 'pointer', fontSize: 10,
-                padding: '2px 6px',
+                borderRadius: 5, color: '#f87171', cursor: 'pointer', fontSize: 10, padding: '2px 6px',
               }}>✕</button>
             </div>
           ))}
@@ -810,73 +812,81 @@ function ZoneEditorPanel() {
       {hotspots.length > 0 && (
         <div style={{
           background: 'rgba(56,189,248,0.05)', border: '1px solid rgba(56,189,248,0.15)',
-          borderRadius: 8, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 5,
+          borderRadius: 8, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 8,
         }}>
           <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase',
             color: 'rgba(56,189,248,0.7)', marginBottom: 2 }}>🔵 Etkileşim Noktaları ({hotspots.length})</div>
           {hotspots.map(h => {
-            const htDef = HOTSPOT_TYPES.find(t => t.id === h.type) ?? HOTSPOT_TYPES[0];
+            const htDef      = HOTSPOT_TYPES.find(t => t.id === h.type) ?? HOTSPOT_TYPES[0];
+            const agentColor = h.assignedAgent
+              ? (AGENT_COLORS[h.assignedAgent] ?? '#94a3b8') : null;
+            // Bu hotspot'a atanabilecek ajanlar = bu türdeki (type) BAŞKA bir hotspot'a atanmamış olanlar + kendisi
+            const availableAgents = agents.filter(a => {
+              if (a.name === h.assignedAgent) return true;
+              return !hotspots.some(other => other.id !== h.id && other.type === h.type && other.assignedAgent === a.name);
+            });
             return (
-              <div key={h.id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                {/* Label */}
-                <input
-                  value={h.label} onChange={e => updateHotspot(h.id, { label: e.target.value })}
-                  style={{
-                    flex: 1, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)',
-                    borderRadius: 5, padding: '3px 7px', color: '#e2e8f0', fontSize: 10, outline: 'none',
-                  }}
-                />
-                {/* Type selector */}
-                <select
-                  value={h.type}
-                  onChange={e => updateHotspot(h.id, { type: e.target.value })}
-                  style={{
-                    background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)',
-                    borderRadius: 5, padding: '3px 5px', color: '#e2e8f0', fontSize: 9, outline: 'none',
-                  }}
-                >
-                  {HOTSPOT_TYPES.map(t => <option key={t.id} value={t.id}>{t.icon} {t.label}</option>)}
-                </select>
-                {/* Anim selector */}
-                <select
-                  value={h.anim || 'Idle'}
-                  onChange={e => updateHotspot(h.id, { anim: e.target.value })}
-                  style={{
-                    background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)',
-                    borderRadius: 5, padding: '3px 5px', color: '#e2e8f0', fontSize: 9, outline: 'none',
-                    minWidth: 60,
-                  }}
-                >
-                  {['Idle', 'Idle2', 'Walk', 'Run', 'Sit', 'Type', 'Wave', 'SittingModel'].map(anim => (
-                    <option key={anim} value={anim}>{anim}</option>
-                  ))}
-                </select>
-                {/* Radius */}
-                <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.3)', minWidth: 30 }}>r:{h.radius}</span>
-                <input type="range" min={1} max={30} value={h.radius}
-                  onChange={e => updateHotspot(h.id, { radius: Number(e.target.value) })}
-                  style={{ width: 50, accentColor: htDef.color }}
-                />
-                <button onClick={() => setEditingHotspotId(h.id)} style={{
-                  background: 'rgba(56,189,248,0.1)', border: '1px solid rgba(56,189,248,0.25)',
-                  borderRadius: 5, color: '#38bdf8', cursor: 'pointer', fontSize: 10,
-                  padding: '2px 6px',
-                }}>✏️</button>
-                <button onClick={() => removeHotspot(h.id)} style={{
-                  background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.25)',
-                  borderRadius: 5, color: '#f87171', cursor: 'pointer', fontSize: 10,
-                  padding: '2px 6px',
-                }}>✕</button>
+              <div key={h.id} style={{ display: 'flex', flexDirection: 'column', gap: 5,
+                background: 'rgba(255,255,255,0.03)', borderRadius: 7, padding: '7px 8px',
+                border: h.assignedAgent ? `1px solid ${agentColor}44` : '1px solid rgba(255,255,255,0.06)'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {/* Label */}
+                  <input value={h.label} onChange={e => updateHotspot(h.id, { label: e.target.value })}
+                    style={{
+                      flex: 1, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)',
+                      borderRadius: 5, padding: '3px 7px', color: '#e2e8f0', fontSize: 10, outline: 'none',
+                    }} />
+                  {/* Type */}
+                  <select value={h.type} onChange={e => updateHotspot(h.id, { type: e.target.value })}
+                    style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)',
+                      borderRadius: 5, padding: '3px 5px', color: '#e2e8f0', fontSize: 9, outline: 'none' }}>
+                    {HOTSPOT_TYPES.map(t => <option key={t.id} value={t.id}>{t.icon} {t.label}</option>)}
+                  </select>
+                  {/* Edit/Delete */}
+                  <button onClick={() => setEditingHotspotId(h.id)} style={{
+                    background: 'rgba(56,189,248,0.1)', border: '1px solid rgba(56,189,248,0.25)',
+                    borderRadius: 5, color: '#38bdf8', cursor: 'pointer', fontSize: 10, padding: '2px 6px',
+                  }}>✏️</button>
+                  <button onClick={() => removeHotspot(h.id)} style={{
+                    background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.25)',
+                    borderRadius: 5, color: '#f87171', cursor: 'pointer', fontSize: 10, padding: '2px 6px',
+                  }}>✕</button>
+                </div>
+
+                {/* Agent assignment (1-to-1) */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {agentColor && (
+                    <div style={{ width: 10, height: 10, borderRadius: '50%',
+                      background: agentColor, flexShrink: 0 }} />
+                  )}
+                  <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.4)', minWidth: 38 }}>Ajan:</span>
+                  <select
+                    value={h.assignedAgent ?? ''}
+                    onChange={e => updateHotspot(h.id, { assignedAgent: e.target.value || null })}
+                    style={{
+                      flex: 1, background: 'rgba(255,255,255,0.06)', border: h.assignedAgent
+                        ? `1px solid ${agentColor}77` : '1px solid rgba(255,255,255,0.1)',
+                      borderRadius: 5, padding: '3px 5px',
+                      color: h.assignedAgent ? (agentColor ?? '#e2e8f0') : '#e2e8f0',
+                      fontSize: 9, outline: 'none',
+                    }}>
+                    <option value="">— Atanmamış —</option>
+                    {availableAgents.map(a => (
+                      <option key={a.name} value={a.name}>{a.name}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
             );
           })}
         </div>
       )}
 
-      {walkZones.length === 0 && hotspots.length === 0 && (
+      {paths.length === 0 && hotspots.length === 0 && (
         <div style={{ textAlign: 'center', padding: '12px 0',
           color: 'rgba(255,255,255,0.2)', fontSize: 11 }}>
-          Henüz bölge yok — yukarıdan mod seçip sahneye tıkla
+          Henüz yol veya hotspot yok — yukarıdan mod seçip sahneye tıkla
         </div>
       )}
     </div>
@@ -902,7 +912,7 @@ export default function AdminPanel() {
   const setGroundY                      = useStore(s => s.setGroundY);
   const zoneEditorMode                  = useStore(s => s.zoneEditorMode);
   const setZoneEditorMode               = useStore(s => s.setZoneEditorMode);
-  const walkZones                       = useStore(s => s.walkZones);
+  const paths                           = useStore(s => s.paths);
   const hotspots                        = useStore(s => s.hotspots);
   const ceoChairPos                     = useStore(s => s.ceoChairPos);
   const setCeoChairPos                  = useStore(s => s.setCeoChairPos);
@@ -998,9 +1008,9 @@ export default function AdminPanel() {
             borderRadius: 8, padding: 3 }}>
             {[
               { id: 'agents', icon: '🤖', label: 'Ajanlar' },
-              { id: 'zones',  icon: '🗺️', label: 'Zemin & Bölgeler',
-                badge: walkZones.length + hotspots.length > 0
-                  ? walkZones.length + hotspots.length : null },
+              { id: 'zones',  icon: '🗺️', label: 'Yollar & Hotspot’lar',
+                badge: paths.length + hotspots.length > 0
+                  ? paths.length + hotspots.length : null },
             ].map(tab => (
               <button key={tab.id} onClick={() => {
                 setActiveTab(tab.id);
@@ -1306,7 +1316,7 @@ export default function AdminPanel() {
           }}>
             {activeTab === 'agents'
               ? `${agents.length} ajan · Değişiklikler anlık etki eder ve DB'ye kaydedilir`
-              : `${walkZones.length} zemin · ${hotspots.length} hotspot`}
+              : `${paths.length} yol · ${hotspots.length} hotspot`}
           </div>
         </div>
       )}

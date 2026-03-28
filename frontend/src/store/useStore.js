@@ -5,13 +5,13 @@ const API = 'http://localhost:8000';
 const ADMIN = { admin_user: 'admin', admin_pass: 'admin' };
 
 const DESK_POOL = [
-  [-139.577, 0, -93.5807],
-  [-142.969, 0, -19.2259],
-  [-231.691, 0, -79.4214],
-  [-156.608, 0, -180.014],
-  [-258.069, 0, -196.214],
-  [-287.059, 0, -81.4141],
-  [-200.081, 0, -84.8015],
+  [ 2.0, 0,  3.0],
+  [-2.0, 0,  3.0],
+  [ 0.0, 0,  5.0],
+  [-2.8, 0,  1.0],
+  [ 2.8, 0,  1.0],
+  [ 0.0, 0,  7.0],
+  [-3.5, 0, -1.0],
 ];
 
 function shuffledDesks() {
@@ -31,6 +31,7 @@ const DEFAULT_AGENT_EXTRAS = {
   poseLocked: false,
   poseAnim: 'Idle',
   useSittingModel: false,
+  replyTo: null,   // hangi ajana yanıt verildiği
 };
 
 // ─── Zone ID helpers ──────────────────────────────────────────────────────────
@@ -38,6 +39,8 @@ let _zoneId = 1;
 export const nextZoneId = () => `zone_${_zoneId++}`;
 let _hotspotId = 1;
 export const nextHotspotId = () => `hs_${_hotspotId++}`;
+let _pathId = 1;
+export const nextPathId = () => `path_${_pathId++}`;
 
 // ─── Persist helpers (fire-and-forget) ───────────────────────────────────────
 function persistJSON(path, body) {
@@ -119,9 +122,16 @@ const useStore = create((set, get) => ({
     ws.send(JSON.stringify({ type: 'user_message', text, target_agent: targetAgent }));
   },
 
-  // Walk & Interaction Zones
+  // Walk Zones (eski, gerçe olmasa da kalsın)
   walkZones: [],
   hotspots:  [],
+
+  // Yol sistemi: tıklatarak çizilen polyline yollar
+  // { id, label, points: [{x, z}, ...] }
+  paths: [],
+
+  // Aktif yol çizimi (henüz kaydedilmemiş geçici noktalar)
+  currentPathPoints: [],  // [{x, z}, ...]
 
   // Zone editor mode: null | 'walkZone' | 'hotspot' | 'delete'
   zoneEditorMode: null,
@@ -154,13 +164,6 @@ const useStore = create((set, get) => ({
       return { walkZones: next };
     });
   },
-  updateWalkZone: (id, patch) => {
-    set((state) => {
-      const next = state.walkZones.map(z => z.id === id ? { ...z, ...patch } : z);
-      persistJSON('/admin/walkzones', { zones: next });
-      return { walkZones: next };
-    });
-  },
   removeWalkZone: (id) => {
     set((state) => {
       const next = state.walkZones.filter(z => z.id !== id);
@@ -169,10 +172,10 @@ const useStore = create((set, get) => ({
     });
   },
 
-  // ── Hotspots ──────────────────────────────────────────────────────────────
+  // ── Hotspots — assignedAgent field eklendi ─────────────────────────────────
   addHotspot: (hs) => {
     set((state) => {
-      const next = [...state.hotspots, { id: nextHotspotId(), type: 'desk', label: 'Etkileşim', radius: 5, ...hs }];
+      const next = [...state.hotspots, { id: nextHotspotId(), type: 'desk', label: 'Etkileşim', radius: 5, assignedAgent: null, ...hs }];
       persistJSON('/admin/hotspots', { hotspots: next });
       return { hotspots: next };
     });
@@ -192,8 +195,33 @@ const useStore = create((set, get) => ({
     });
   },
 
+  // ── Paths — Tıklama ile çizilen yol sistemi ─────────────────────────────────
+  addPath: (points, label) => {
+    if (!points || points.length < 2) return;
+    set((state) => {
+      const next = [...state.paths, { id: nextPathId(), label: label ?? 'Yol', points }];
+      persistJSON('/admin/paths', { paths: next });
+      return { paths: next, currentPathPoints: [] };
+    });
+  },
+  removePath: (id) => {
+    set((state) => {
+      const next = state.paths.filter(p => p.id !== id);
+      persistJSON('/admin/paths', { paths: next });
+      return { paths: next };
+    });
+  },
+  addPathPoint: (point) => set((state) => ({
+    currentPathPoints: [...state.currentPathPoints, point],
+  })),
+  clearPathPoints: () => set({ currentPathPoints: [] }),
+
   // ── Core agent controls ───────────────────────────────────────────────────
-  setSession: (wallet, topic) => set({ wallet, topic }),
+  setSession: (wallet, topic) => {
+    if (wallet) localStorage.setItem('monad_wallet', wallet);
+    if (topic) localStorage.setItem('monad_topic', topic);
+    set({ wallet, topic });
+  },
   setGlobalMode: (mode) => set({ globalMode: mode }),
 
   updateAgentPosition: (agentName, position) => set((state) => ({
@@ -206,6 +234,10 @@ const useStore = create((set, get) => ({
 
   updateAgentSpeech: (agentName, speech) => set((state) => ({
     agents: state.agents.map(a => a.name === agentName ? { ...a, speech } : a),
+  })),
+
+  updateAgentSpeechWithReply: (agentName, speech, replyTo) => set((state) => ({
+    agents: state.agents.map(a => a.name === agentName ? { ...a, speech, replyTo: replyTo ?? null } : a),
   })),
 
   setAgentRotationY: (agentName, rotationY) => set((state) => ({
@@ -227,7 +259,7 @@ const useStore = create((set, get) => ({
   })),
 
   // ── updateAgentFull: persist position/mode/speech → DB + extras → admin_config
-  updateAgentFull: (agentName, { position, mode, speech, rotationY, yOffset, poseLocked, poseAnim, useSittingModel }) => {
+  updateAgentFull: (agentName, { position, mode, speech, replyTo, rotationY, yOffset, poseLocked, poseAnim, useSittingModel }) => {
     set((state) => ({
       agents: state.agents.map(a =>
         a.name === agentName
@@ -235,7 +267,8 @@ const useStore = create((set, get) => ({
               ...a,
               position:  position  ?? a.position,
               mode:      mode      ?? a.mode,
-              speech:    speech    ?? a.speech,
+              speech:    speech    !== undefined ? speech    : a.speech,
+              replyTo:   replyTo   !== undefined ? replyTo   : a.replyTo,
               rotationY: rotationY !== undefined ? rotationY : a.rotationY,
               yOffset:   yOffset   !== undefined ? yOffset   : a.yOffset,
               poseLocked: poseLocked !== undefined ? poseLocked : a.poseLocked,
@@ -357,6 +390,15 @@ const useStore = create((set, get) => ({
         patch.ceoChairPos = cfg.ceoChairPos;
       }
 
+      // Paths (yol sistemi)
+      if (Array.isArray(cfg.paths) && cfg.paths.length > 0) {
+        patch.paths = cfg.paths;
+        const maxId = cfg.paths
+          .map(p => parseInt((p.id ?? '').replace('path_', '')) || 0)
+          .reduce((a, b) => Math.max(a, b), 0);
+        _pathId = maxId + 1;
+      }
+
       if (Object.keys(patch).length > 0) {
         set(patch);
       }
@@ -370,7 +412,7 @@ const useStore = create((set, get) => ({
   resetAdventure: () => {
     localStorage.removeItem('monad_wallet');
     localStorage.removeItem('monad_topic');
-    set({ wallet: null, topic: null, globalMode: 'WORK' });
+    set({ wallet: null, topic: null, globalMode: 'WORK', chatHistory: [] });
   },
 }));
 

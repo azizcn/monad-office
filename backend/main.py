@@ -172,6 +172,18 @@ async def admin_save_walkzones(req: AdminWalkZones):
     await database.set_admin_config("walkZones", req.zones)
     return {"status": "ok", "count": len(req.zones)}
 
+# ─── Admin: save paths (yol sistemi) ─────────────────────────────────────────
+class AdminPaths(BaseModel):
+    admin_user: str
+    admin_pass: str
+    paths: List[Any]
+
+@app.put("/admin/paths")
+async def admin_save_paths(req: AdminPaths):
+    check_admin(req.admin_user, req.admin_pass)
+    await database.set_admin_config("paths", req.paths)
+    return {"status": "ok", "count": len(req.paths)}
+
 # ─── Admin: save hotspots ─────────────────────────────────────────────────────
 class AdminHotspots(BaseModel):
     admin_user: str

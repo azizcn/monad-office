@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import useStore from '../store/useStore';
 import AdminPanel from './AdminPanel';
+import { useAccount, useDisconnect } from 'wagmi';
+import { LogOut, ExternalLink, ShieldCheck } from 'lucide-react';
 
 const MODE_CONFIG = {
   WORK:   { icon: '💻', label: 'Work',   gradient: 'linear-gradient(135deg,#1d4ed8,#1e40af)', glow: '#3b82f6' },
@@ -133,6 +135,11 @@ function ChatPanel({ agents }) {
                 {!isUser && (
                   <div style={{ fontSize: 9, fontWeight: 700, color, marginBottom: 3, letterSpacing: '0.08em' }}>
                     {msg.agent_name}
+                    {msg.reply_to_agent && (
+                      <span style={{ fontWeight: 400, color: `${color}88`, marginLeft: 6 }}>
+                        ↩ {msg.reply_to_agent}'e
+                      </span>
+                    )}
                   </div>
                 )}
                 <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.85)', lineHeight: 1.5 }}>
@@ -279,6 +286,11 @@ export default function Dashboard() {
   const meetingActive    = useStore(s => s.meetingActive);
   const setMeetingActive = useStore(s => s.setMeetingActive);
 
+  const { isConnected, isConnecting } = useAccount();
+  const { disconnect } = useDisconnect();
+
+  const isMock = wallet && wallet.startsWith('0xMock');
+
   const [confirmReset, setConfirmReset] = useState(false);
 
   const handleModeChange = async (newMode) => {
@@ -296,12 +308,18 @@ export default function Dashboard() {
 
   const handleNewAdventure = () => {
     if (confirmReset) {
+      if (isConnected) disconnect();
       resetAdventure();
       setConfirmReset(false);
     } else {
       setConfirmReset(true);
       setTimeout(() => setConfirmReset(false), 3000);
     }
+  };
+
+  const handleDisconnect = () => {
+    if (isConnected) disconnect();
+    resetAdventure();
   };
 
   const short = (addr) => addr ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : '';
@@ -395,11 +413,52 @@ export default function Dashboard() {
 
       {/* Header */}
       <div style={styles.header}>
-        <div style={styles.titleRow}>
-          <span style={styles.dot} />
-          <h2 style={styles.title}>Command Center</h2>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <div style={styles.titleRow}>
+            <span style={styles.dot} />
+            <h2 style={styles.title}>Command Center</h2>
+          </div>
+          <button 
+            onClick={handleDisconnect}
+            title="Oturumu Kapat"
+            style={{
+              background: 'rgba(255,255,255,0.05)',
+              border: '1px solid rgba(255,255,255,0.1)',
+              borderRadius: '8px',
+              padding: '6px',
+              cursor: 'pointer',
+              color: 'rgba(255,255,255,0.4)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              transition: 'all 0.2s'
+            }}
+            onMouseEnter={e => { e.currentTarget.style.background = 'rgba(239,68,68,0.1)'; e.currentTarget.style.color = '#f87171'; }}
+            onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.05)'; e.currentTarget.style.color = 'rgba(255,255,255,0.4)'; }}
+          >
+            <LogOut size={14} />
+          </button>
         </div>
-        <div style={styles.wallet}>{short(wallet)}</div>
+        
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+          <div style={{
+            fontSize: 9, 
+            fontWeight: 800,
+            padding: '2px 6px',
+            borderRadius: 4,
+            background: isMock ? 'rgba(255,255,255,0.1)' : 'rgba(129,140,248,0.2)',
+            color: isMock ? 'rgba(255,255,255,0.5)' : '#818cf8',
+            border: `1px solid ${isMock ? 'rgba(255,255,255,0.1)' : 'rgba(129,140,248,0.3)'}`,
+            textTransform: 'uppercase',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4
+          }}>
+            {isMock ? 'Mock Session' : 'Monad Connected'}
+            {!isMock && <ShieldCheck size={10} />}
+          </div>
+          <div style={styles.wallet}>{short(wallet)}</div>
+        </div>
       </div>
 
       <div style={styles.divider} />
