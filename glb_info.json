@@ -1,0 +1,89 @@
+{
+  "office": {
+    "label": "isometric_office.glb",
+    "anims": [],
+    "nodes": [
+      "Sketchfab_model",
+      "root",
+      "GLTF_SceneRootNode",
+      "Room_1",
+      "Object_4",
+      "Baseboard_0",
+      "Object_6",
+      "Floor_2",
+      "Object_8",
+      "Reception_4",
+      "Object_10",
+      "Object_11",
+      "curve3.011_3",
+      "Object_13",
+      "Object_14",
+      "Object_15",
+      "Small wall_7",
+      "Object_17",
+      "Plane.006_5",
+      "Object_19"
+    ],
+    "meshes": [
+      "Object_0",
+      "Object_1",
+      "Object_2",
+      "Object_3",
+      "Object_4",
+      "Object_5",
+      "Object_6",
+      "Object_7",
+      "Object_8",
+      "Object_9",
+      "Object_10",
+      "Object_11",
+      "Object_12",
+      "Object_13",
+      "Object_14"
+    ],
+    "scene": {
+      "name": "Sketchfab_Scene",
+      "nodes": [
+        0
+      ]
+    }
+  },
+  "human": {
+    "label": "low_poly_human.glb",
+    "anims": [
+      "Armature|Idle",
+      "Armature|Run"
+    ],
+    "nodes": [
+      "Sketchfab_model",
+      "c0d96dbc4c8b4c3ea724b1950201eeac.fbx",
+      "Object_2",
+      "RootNode",
+      "Cube",
+      "Armature",
+      "Object_6",
+      "_rootJoint",
+      "Object_8",
+      "Object_9",
+      "Root_01",
+      "Spine 1_02",
+      "Spine 2_03",
+      "Head_04",
+      "Head_end_023",
+      "Shoulder.L_05",
+      "UpperArm.L_06",
+      "LowerArm.L_07",
+      "Hand.L_08",
+      "Hand.L_end_024"
+    ],
+    "meshes": [
+      "Cube_Material_0"
+    ],
+    "scene": {
+      "name": "Sketchfab_Scene",
+      "nodes": [
+        0
+      ]
+    }
+  }
+}

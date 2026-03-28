@@ -1,0 +1,24 @@
+=== NORMAL CHAIRS (office desks) ===
+Chair1: [2.020, 0, -11.052]  (y_floor=0.765)
+Chair2: [-0.392, 0, -13.530]  (y_floor=0.763)
+Chair3: [-4.106, 0, -9.478]  (y_floor=1.517)
+Chair4: [-7.700, 0, -6.999]  (y_floor=1.519)
+Chair5: [-3.316, 0, -1.829]  (y_floor=1.533)
+Chair6: [1.791, 0, -0.705]  (y_floor=0.765)
+Chair7: [-7.807, 0, 2.855]  (y_floor=1.077)
+Chair8: [-4.210, 0, -0.175]  (y_floor=0.763)
+
+=== MEETING ROOM ===
+CEO_chair: [2.622, 0, 12.084]  (y_floor=0.637)
+Meet1: [3.879, 0, 10.861]  (y_floor=0.671)
+Meet2: [4.520, 0, 9.292]  (y_floor=0.671)
+Meet3: [3.892, 0, 7.241]  (y_floor=0.725)
+Meet4: [1.477, 0, 6.707]  (y_floor=0.725)
+Meet5: [-0.128, 0, 7.796]  (y_floor=0.725)
+Meet6: [-1.398, 0, 8.994]  (y_floor=0.725)
+Meet7: [-2.056, 0, 10.546]  (y_floor=0.725)
+Meet8: [0.928, 0, 13.052]  (y_floor=0.725)
+
+=== SPECIAL ===
+Printer: [-10.476, 0, 2.711]  (y_floor=1.612)
+CEO_couch: [8.513, 0, 4.580]  (y_floor=1.045)
