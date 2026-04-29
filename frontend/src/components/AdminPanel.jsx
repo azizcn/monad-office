@@ -14,13 +14,6 @@ const AGENT_COLORS = {
   Bob:     '#60a5fa',
   Alice:   '#e879f9',
   Charlie: '#fbbf24',
-  Dana:    '#34d399',
-  Eve:     '#f87171',
-  Frank:   '#a78bfa',
-  Grace:   '#fb923c',
-  Hank:    '#38bdf8',
-  Iris:    '#f472b6',
-  Jake:    '#facc15',
 };
 
 const POSE_ANIMS = ['Idle', 'Idle2', 'Walk', 'Run', 'Sit', 'Type', 'Wave'];

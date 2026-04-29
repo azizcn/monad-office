@@ -59,14 +59,7 @@ const AGENT_COLORS = {
   Bob:     '#60a5fa',
   Alice:   '#e879f9',
   Charlie: '#fbbf24',
-  Dana:    '#34d399',
-  Eve:     '#f87171',
-  Frank:   '#a78bfa',
-  Grace:   '#fb923c',
-  Hank:    '#38bdf8',
-  Iris:    '#f472b6',
-  Jake:    '#facc15',
-  CEO:     '#1a1a2a',  // siyah — CEO
+  CEO:     '#1a1a2a',
 };
 
 // ─── Sitting Agent (agent.glb – static pose, no animations needed) ───────────
@@ -108,9 +101,9 @@ const SittingAgent = ({ agent, agentScale, AGENT_Y, onPointerDown, dragMode }) =
 
   useFrame((_, delta) => {
     if (!groupRef.current) return;
-    groupRef.current.position.lerp(targetPos.current, Math.min(delta * 6, 1));
+    groupRef.current.position.lerp(targetPos.current, Math.min(delta * 3, 1));
     groupRef.current.rotation.y = THREE.MathUtils.lerp(
-      groupRef.current.rotation.y, rotationY, delta * 10
+      groupRef.current.rotation.y, rotationY, delta * 5
     );
   });
 
@@ -221,21 +214,21 @@ const WalkingAgent = ({ agent, agentScale, AGENT_Y, onPointerDown, dragMode, hot
     const pos = groupRef.current.position;
 
     if (poseLocked) {
-      pos.lerp(targetPos.current, Math.min(delta * 5, 1));
-      groupRef.current.rotation.y = THREE.MathUtils.lerp(groupRef.current.rotation.y, rotationY, delta * 10);
+      pos.lerp(targetPos.current, Math.min(delta * 2.5, 1));
+      groupRef.current.rotation.y = THREE.MathUtils.lerp(groupRef.current.rotation.y, rotationY, delta * 5);
     } else {
       const dist = pos.distanceTo(targetPos.current);
-      pos.lerp(targetPos.current, Math.min(delta * 4, 1));
+      pos.lerp(targetPos.current, Math.min(delta * 2, 1));
 
       if (dist > 0.05) {
         const dir   = targetPos.current.clone().sub(pos).normalize();
         const angle = Math.atan2(dir.x, dir.z);
-        groupRef.current.rotation.y = THREE.MathUtils.lerp(groupRef.current.rotation.y, angle, delta * 8);
+        groupRef.current.rotation.y = THREE.MathUtils.lerp(groupRef.current.rotation.y, angle, delta * 4);
       } else {
-        groupRef.current.rotation.y = THREE.MathUtils.lerp(groupRef.current.rotation.y, rotationY, delta * 8);
+        groupRef.current.rotation.y = THREE.MathUtils.lerp(groupRef.current.rotation.y, rotationY, delta * 4);
       }
 
-      const isMoving = dist > 0.1;
+      const isMoving = dist > 0.05;
       const desired  = isMoving ? (actions['Walk'] ? 'Walk' : 'Run') : (hotspotAnim || 'Idle');
       if (currentAnim.current !== desired && actions[desired]) {
         const from = currentAnim.current && actions[currentAnim.current];
@@ -809,7 +802,7 @@ export default function Scene() {
       </div>
 
       <Canvas
-        shadows
+        shadows={{ type: THREE.PCFShadowMap }}
         gl={{
           antialias:           true,
           toneMapping:         THREE.ACESFilmicToneMapping,

@@ -65,7 +65,7 @@ function AppContent() {
     const savedWallet = localStorage.getItem('monad_wallet');
     const savedTopic  = localStorage.getItem('monad_topic');
     if (savedWallet && savedTopic && !wallet) {
-      fetch(`http://localhost:8000/session/${savedWallet}`)
+      fetch(`http://127.0.0.1:8000/session/${savedWallet}`)
         .then(res => res.json())
         .then(data => {
           if (!data.error) {

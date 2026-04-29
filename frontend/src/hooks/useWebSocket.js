@@ -23,15 +23,21 @@ export function useWebSocket() {
     if (!wallet) return;
 
     let reconnectTimer;
+    let isClosing = false;
 
     const connect = () => {
-      const ws = new WebSocket(`ws://localhost:8000/ws/${wallet}`);
+      if (isClosing) return;
+      const ws = new WebSocket(`ws://127.0.0.1:8000/ws/${wallet}`);
       localWsRef.current = ws;
-      wsRef.current = ws;  // ChatPanel bunu kullanarak mesaj gönderir
+      wsRef.current = ws;
 
-      ws.onopen = () => console.log('[WS] Bağlantı kuruldu ✓');
+      ws.onopen = () => {
+        if (!isClosing) console.log('[WS] Bağlantı kuruldu ✓');
+        else ws.close();
+      };
 
       ws.onmessage = (event) => {
+        if (isClosing) return;
         try {
           const data = JSON.parse(event.data);
 
@@ -46,11 +52,9 @@ export function useWebSocket() {
             setChatHistory(mapped);
 
           } else if (data.type === 'speech') {
-            // 3D sahne balonu — replyTo ile birlikte güncelle
             const replyTo = data.reply_to_agent ?? null;
             updateAgentFull(data.agent, { speech: data.text, replyTo });
             setTimeout(() => updateAgentFull(data.agent, { speech: '', replyTo: null }), 8000);
-            // Chat paneli
             addChatMessage({
               role: 'agent',
               agent_name: data.agent,
@@ -72,20 +76,27 @@ export function useWebSocket() {
       };
 
       ws.onclose = () => {
-        console.log('[WS] Bağlantı kapandı — 3s sonra tekrar bağlanılıyor');
-        wsRef.current = null;
-        reconnectTimer = setTimeout(connect, 3000);
+        if (!isClosing) {
+          console.log('[WS] Bağlantı kapandı — 3s sonra tekrar bağlanılıyor');
+          wsRef.current = null;
+          reconnectTimer = setTimeout(connect, 3000);
+        }
       };
 
-      ws.onerror = (err) => console.error('[WS] Hata:', err);
+      ws.onerror = (err) => {
+        if (!isClosing) console.error('[WS] Hata:', err);
+      };
     };
 
     connect();
 
     return () => {
+      isClosing = true;
       clearTimeout(reconnectTimer);
       if (localWsRef.current) {
-        localWsRef.current.close();
+        if (localWsRef.current.readyState === WebSocket.OPEN || localWsRef.current.readyState === WebSocket.CONNECTING) {
+          localWsRef.current.close();
+        }
         localWsRef.current = null;
         wsRef.current = null;
       }

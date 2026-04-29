@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
-const API = 'http://localhost:8000';
+const API = 'http://127.0.0.1:8000';
 const ADMIN = { admin_user: 'admin', admin_pass: 'admin' };
 
 const DESK_POOL = [
@@ -56,17 +56,10 @@ const DEFAULT_AGENTS = [
   { name: 'Bob',     position: [ 2,    0,  3], mode: 'WORK', speech: '', desk: DESK_POOL[0], ...DEFAULT_AGENT_EXTRAS },
   { name: 'Alice',   position: [-2,    0,  3], mode: 'WORK', speech: '', desk: DESK_POOL[1], ...DEFAULT_AGENT_EXTRAS },
   { name: 'Charlie', position: [ 0,    0,  5], mode: 'WORK', speech: '', desk: DESK_POOL[2], ...DEFAULT_AGENT_EXTRAS },
-  { name: 'Dana',    position: [-2.8,  0,  1], mode: 'WORK', speech: '', desk: DESK_POOL[3 % DESK_POOL.length], ...DEFAULT_AGENT_EXTRAS },
-  { name: 'Eve',     position: [ 2.8,  0,  1], mode: 'WORK', speech: '', desk: DESK_POOL[4 % DESK_POOL.length], ...DEFAULT_AGENT_EXTRAS },
-  { name: 'Frank',   position: [ 0,    0,  7], mode: 'WORK', speech: '', desk: DESK_POOL[5 % DESK_POOL.length], ...DEFAULT_AGENT_EXTRAS },
-  { name: 'Grace',   position: [-3.5,  0, -1], mode: 'WORK', speech: '', desk: DESK_POOL[6 % DESK_POOL.length], ...DEFAULT_AGENT_EXTRAS },
-  { name: 'Hank',    position: [ 3.5,  0, -1], mode: 'WORK', speech: '', desk: DESK_POOL[0], ...DEFAULT_AGENT_EXTRAS },
-  { name: 'Iris',    position: [-1.5,  0, -2], mode: 'WORK', speech: '', desk: DESK_POOL[1], ...DEFAULT_AGENT_EXTRAS },
-  { name: 'Jake',    position: [ 1.5,  0, -2], mode: 'WORK', speech: '', desk: DESK_POOL[2], ...DEFAULT_AGENT_EXTRAS },
   // CEO — siyah temalı, sadece koltukta oturur
   {
-    name: 'CEO', position: [5, 0, 8], mode: 'WORK', speech: '',
-    desk: [5, 0, 8], color: '#1a1a2a',
+    name: 'CEO', position: [5.82, 0, 8.25], mode: 'WORK', speech: '',
+    desk: [5.82, 0, 8.25], color: '#1a1a2a',
     ...DEFAULT_AGENT_EXTRAS,
     poseLocked: true, poseAnim: 'Idle', useSittingModel: false,
   },
@@ -86,7 +79,7 @@ const useStore = create((set, get) => ({
     // Sync with backend mode
     const wallet = get().wallet;
     if (wallet) {
-      fetch('http://localhost:8000/mode', {
+      fetch('http://127.0.0.1:8000/mode', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ wallet, mode: val ? 'DEBATE' : 'WORK' }),

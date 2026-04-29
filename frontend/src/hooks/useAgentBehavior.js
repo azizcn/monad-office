@@ -165,7 +165,7 @@ export function useAgentBehavior() {
             p.nextWaypoint = via;
             updateAgentPosition(name, via);
             // Bir sonraki tick'te hedefe ulaşmasını sağla
-            setTimeout(() => updateAgentPosition(name, target), 1200);
+            setTimeout(() => updateAgentPosition(name, target), 2400);
           }
           return;
         }
@@ -237,7 +237,7 @@ export function useAgentBehavior() {
             const via = nearestPathWaypoint(position, dest, paths);
             if (dist2D(position, via) > 0.5 && dist2D(via, dest) > 0.3) {
               updateAgentPosition(name, jitter(via, 0.2));
-              setTimeout(() => updateAgentPosition(name, dest), 800);
+              setTimeout(() => updateAgentPosition(name, dest), 1600);
             } else {
               updateAgentPosition(name, dest);
             }
